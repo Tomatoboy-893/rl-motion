@@ -252,8 +252,12 @@ class AlphaDecompProbeCallback(BaseCallback):
             with torch.no_grad():
                 replay_data = model.replay_buffer.sample(self.batch_size)
                 obs = replay_data.observations
-                mean, log_std, latent = model.actor.get_action_dist_params(obs)
+                # 第3返り値は SB3 2.8 では辞書（latent_pi はネットワークの
+                # 中間特徴で、行動サンプルではない）。サンプルは平均と
+                # 標準偏差から再パラメータ化で自分で引く。
+                mean, log_std, _kwargs = model.actor.get_action_dist_params(obs)
                 std = torch.exp(log_std)
+                latent = mean + std * torch.randn_like(mean)
                 # ガウス部分の log 確率（サンプル latent に対する値）
                 gauss_logp = (
                     -0.5 * ((latent - mean) / std) ** 2
