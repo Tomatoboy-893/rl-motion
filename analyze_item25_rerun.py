@@ -130,10 +130,13 @@ def main():
             ep_mean = (float(np.average(ep_ret[ok], weights=ep_cnt[ok]))
                        if ok.any() else float("nan"))
             act_abs = float(d["act_abs_mean"][mask].mean())
-            xvel = float(d["obs_mean"][mask][:, 2].mean())
+            # HalfCheetah の観測: index 8 が x 速度（index 2 は後腿の関節角度）
+            xvel = float(d["obs_mean"][mask][:, 8].mean())
+            bthigh = float(d["obs_mean"][mask][:, 2].mean())
             rew = float(d["rew_mean"][mask].mean())
             print(f"  {LABEL[key]}: 訓練epリターン = {ep_mean:,.1f}  "
-                  f"|行動| = {act_abs:.3f}  x速度 = {xvel:.3f}  報酬 = {rew:.3f}")
+                  f"|行動| = {act_abs:.3f}  x速度 = {xvel:.3f}  "
+                  f"後腿関節角 = {bthigh:.3f}  報酬 = {rew:.3f}")
 
 
 if __name__ == "__main__":

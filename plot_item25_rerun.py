@@ -101,7 +101,7 @@ def plot_decomp(algo, data):
 
 
 def plot_early(algo, data):
-    fig, axes = plt.subplots(4, 1, figsize=(9, 10), sharex=True)
+    fig, axes = plt.subplots(5, 1, figsize=(9, 12), sharex=True)
     for seed in (8, 7):
         d = data.get((algo, seed))
         if d is None or "data_window_end" not in d:
@@ -112,16 +112,20 @@ def plot_early(algo, data):
                      lw=1.4, label=LABEL[seed])
         axes[1].plot(ts, rolling(d["act_abs_mean"].mean(axis=1), k=11), color=c,
                      lw=1.4, label=LABEL[seed])
-        axes[2].plot(ts, rolling(d["obs_mean"][:, 2], k=11), color=c, lw=1.4,
+        # HalfCheetah obs: index 8 = x velocity, index 2 = back-thigh joint angle
+        axes[2].plot(ts, rolling(d["obs_mean"][:, 8], k=11), color=c, lw=1.4,
                      label=LABEL[seed])
-        axes[3].plot(ts, rolling(d["rew_mean"], k=11), color=c, lw=1.4,
+        axes[3].plot(ts, rolling(d["obs_mean"][:, 2], k=11), color=c, lw=1.4,
+                     label=LABEL[seed])
+        axes[4].plot(ts, rolling(d["rew_mean"], k=11), color=c, lw=1.4,
                      label=LABEL[seed])
     axes[0].set_ylabel("train ep return")
     axes[0].set_title(f"Item 5: early training data ({algo})")
     axes[1].set_ylabel("mean |action|")
     axes[2].set_ylabel("obs x-velocity")
-    axes[3].set_ylabel("reward")
-    axes[3].set_xlabel("steps (k)")
+    axes[3].set_ylabel("back-thigh angle")
+    axes[4].set_ylabel("reward")
+    axes[4].set_xlabel("steps (k)")
     for ax in axes:
         ax.legend(fontsize=8)
         ax.grid(alpha=0.3)
