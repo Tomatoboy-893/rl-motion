@@ -6,7 +6,7 @@ poison 調査フェーズB: poison のクリティックは、分岐後ずっと
 背景:
   フェーズA（analyze_poison_probe.py）で、poison では TD誤差が跳ねず、Qの
   ばらつきと勾配が健全側と同水準で推移することが分かった。残る問いは
-  「評価の向き」: 這いバッファで学び続けたクリティックが、健全な状態で
+  「評価の向き」: 這いバッファで学び続けたクリティックが、seed 7由来の状態で
   這い行動の方を好むようになってはいなかったか。
 
 方法（項目3の測定法をそのまま使う）:
@@ -24,7 +24,7 @@ poison 調査フェーズB: poison のクリティックは、分岐後ずっと
   - 対照 own7: checkpoints_own7/ の同時点チェックポイント
 
 読み分け（実行前に固定）:
-  - poison の gap（健全状態）が全時点で正を保てば、「這いデータがクリティック
+  - poison の gap（seed 7由来の状態）が全時点で正を保てば、「這いデータがクリティック
     の評価の向きを反転させることはなかった」が確定する。フェーズAの
     「無害に処理されていた」という読みと合わせて、poison の原因は
     『這いデータは低報酬で自己整合的であり、方策を這いへ引く勾配を生まない。
@@ -148,13 +148,13 @@ def main():
         healthy_pol = load_any(algo, state_zip(algo, 7), env)
         crawl_pol = load_any(algo, state_zip(algo, 8), env)
         states = {
-            "healthy_states": collect_states(healthy_pol, N_STATES, ENV_SEED),
-            "crawl_states": collect_states(crawl_pol, N_STATES, ENV_SEED),
+            "seed7_states": collect_states(healthy_pol, N_STATES, ENV_SEED),
+            "seed8_states": collect_states(crawl_pol, N_STATES, ENV_SEED),
         }
         actions = {}
         for sname, ss in states.items():
-            actions[(sname, "healthy")] = batch_actions(healthy_pol, ss)
-            actions[(sname, "crawl")] = batch_actions(crawl_pol, ss)
+            actions[(sname, "seed7")] = batch_actions(healthy_pol, ss)
+            actions[(sname, "seed8")] = batch_actions(crawl_pol, ss)
 
         critics = [("poison", 50_000, state_zip(algo, 7))]
         for st in CKPT_STEPS:
@@ -167,14 +167,14 @@ def main():
                 continue
             model = load_any(algo, path, env)
             for sname, ss in states.items():
-                q_h = q_min(model, ss, actions[(sname, "healthy")])
-                q_c = q_min(model, ss, actions[(sname, "crawl")])
+                q_h = q_min(model, ss, actions[(sname, "seed7")])
+                q_c = q_min(model, ss, actions[(sname, "seed8")])
                 gap = float(np.mean(q_h - q_c))
                 rows.append({
                     "algo": algo, "cond": cond, "steps": steps,
                     "state_set": sname,
-                    "q_healthy_act_mean": float(np.mean(q_h)),
-                    "q_crawl_act_mean": float(np.mean(q_c)),
+                    "q_seed7_act_mean": float(np.mean(q_h)),
+                    "q_seed8_act_mean": float(np.mean(q_c)),
                     "gap_mean": gap,
                 })
                 key = (algo, cond)
@@ -200,8 +200,8 @@ def main():
         lines.append(
             f"{r['algo']},{r['cond']},{r['steps'] // 1000}k,{r['state_set']},"
             f"gap={r['gap_mean']:+.2f} "
-            f"(Q_healthy={r['q_healthy_act_mean']:.1f}, "
-            f"Q_crawl={r['q_crawl_act_mean']:.1f})")
+            f"(Q_seed7act={r['q_seed7_act_mean']:.1f}, "
+            f"Q_seed8act={r['q_seed8_act_mean']:.1f})")
     txt = "\n".join(lines) + "\n"
     txt_path = os.path.join(OUT_DIR, "poison_qgap_summary.txt")
     with open(txt_path, "w", encoding="utf-8") as f:
@@ -211,7 +211,7 @@ def main():
 
     # ---- 図 ----
     fig, axes = plt.subplots(1, 2, figsize=(13, 5), sharey=True)
-    for ax, sname in zip(axes, ["healthy_states", "crawl_states"]):
+    for ax, sname in zip(axes, ["seed7_states", "seed8_states"]):
         for (algo, cond), per in sorted(plot_data.items()):
             if sname not in per:
                 continue
