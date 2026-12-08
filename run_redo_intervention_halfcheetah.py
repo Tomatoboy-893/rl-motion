@@ -180,11 +180,12 @@ class ReDoCallback(BaseCallback):
             lambda: policy.actor.latent_pi(obs))
         a_dorm = dormant_units(a_acts)
         # --- クリティック (qf ごと) ---
+        obs_act = torch.cat([obs, act], dim=1)
         c_pairs, c_dorm = [], []
         for qnet in policy.critic.q_networks:
             c_pairs.append(layer_pairs_qnet(qnet))
             acts = collect_activations(
-                relu_modules_qnet(qnet), lambda q=qnet: q(obs, act))
+                relu_modules_qnet(qnet), lambda q=qnet: q(obs_act))
             c_dorm.append(dormant_units(acts))
 
         dorm_actor = float(np.mean([f for _, f in a_dorm]))
@@ -213,7 +214,7 @@ class ReDoCallback(BaseCallback):
         for pairs, dorm_list, qnet in zip(
                 c_pairs, c_dorm, policy.critic.q_networks):
             acts = collect_activations(
-                relu_modules_qnet(qnet), lambda q=qnet: q(obs, act))
+                relu_modules_qnet(qnet), lambda q=qnet: q(obs_act))
             n_rc += reset_units(pairs, choose(dorm_list, acts),
                                 policy.critic.optimizer, gen)
         if n_rc > 0:
