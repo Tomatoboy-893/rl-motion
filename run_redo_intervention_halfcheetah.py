@@ -124,7 +124,8 @@ def reset_units(pairs, dormant_idx_list, optimizer, generator):
             continue
         idx_list = idx.tolist()
         # 入力側: 同じ形の新規 Linear の初期分布から行を引き直す
-        fresh = nn.Linear(lin_in.in_features, lin_in.out_features)
+        fresh = nn.Linear(lin_in.in_features, lin_in.out_features).to(
+            lin_in.weight.device)
         lin_in.weight[idx_list] = fresh.weight[idx_list]
         if lin_in.bias is not None:
             lin_in.bias[idx_list] = fresh.bias[idx_list]
