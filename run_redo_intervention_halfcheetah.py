@@ -267,7 +267,7 @@ def run_one(seed, arm, total_steps):
     redo_cb = ReDoCallback(arm, seed)
     eval_cb = EvalCallback(seed)
     t0 = time.time()
-    model.learn(total_steps=total_steps, callback=[redo_cb, eval_cb])
+    model.learn(total_timesteps=total_steps, callback=[redo_cb, eval_cb])
     elapsed = time.time() - t0
     out = OUT_DIR / f"pure_sac_halfcheetah_seed{seed}_redo{arm}.npz"
     np.savez(
