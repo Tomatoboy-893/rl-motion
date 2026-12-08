@@ -100,7 +100,12 @@ RUNS = [("pure_sac", 7), ("pure_sac", 8),
         ("fixed_prior", 7), ("fixed_prior", 8)]
 DORMANT_SCORE_THRESH = 0.1   # Sokar et al. の定義
 DORMANT_ABS_THRESH = 1e-3    # ステップ2の in-run 測定と同じ絶対閾値
-SEPARATION_POINTS = 3.0      # 読み分けの目安（実行前に固定。n=1 のため記述的な目安）
+SEPARATION_POINTS = 3.0      # 読み分けの目安（実行前に固定。記述的な目安）
+
+# 標本追加時の群分け（10シード本実験の確定結果に基づく。ただし再走ランの
+# 成否は再走側 npz のリターンで必ず再確認してから読むこと）
+COLLAPSED_SEEDS = {"pure_sac": {2, 4, 8}, "fixed_prior": {6, 8, 9}}
+CONTROL_SEEDS = {"pure_sac": {5, 7}, "fixed_prior": {5, 7}}
 
 # ステップ2の in-run 測定（500k–1M 区間平均）との整合性チェック用
 INRUN_CRITIC_DORMANT = {
@@ -293,13 +298,19 @@ def main():
         description="硬直性のオフライン測定（既存チェックポイント使用・学習なし）")
     parser.add_argument("--algo", choices=["pure_sac", "fixed_prior"],
                         default=None, help="省略時は両手法")
-    parser.add_argument("--seed", type=int, choices=[7, 8], default=None,
-                        help="省略時は両シード")
+    parser.add_argument("--seed", type=int, default=None,
+                        help="省略時は 7 と 8")
+    parser.add_argument("--seeds", type=int, nargs="+", default=None,
+                        help="複数シードをまとめて測る（標本追加用）。"
+                             "例: --seeds 2 4 5 6 7 8 9")
     parser.add_argument("--steps", type=int, nargs="+", default=None,
                         help="省略時は 100k/200k/500k/1000k")
     parser.add_argument("--states-from", choices=["state50k", "own"],
                         default="state50k",
                         help="状態セットの出所（既定: 項目1の50k方策ペア）")
+    parser.add_argument("--out-prefix", default="rigidity_checkpoints",
+                        help="出力ファイル名の接頭辞（標本追加時は "
+                             "rigidity_multi にして n=1 の結果と分ける）")
     parser.add_argument("--smoke", action="store_true",
                         help="試し回し: pure_sac seed 8 の 200k だけ測る")
     args = parser.parse_args()
@@ -307,6 +318,10 @@ def main():
     if args.smoke:
         runs = [("pure_sac", 8)]
         steps_list = [200_000]
+    elif args.seeds:
+        algos = [args.algo] if args.algo else ["pure_sac", "fixed_prior"]
+        runs = [(a, s) for a in algos for s in args.seeds]
+        steps_list = args.steps if args.steps else CKPT_STEPS
     else:
         runs = [(a, s) for (a, s) in RUNS
                 if (args.algo is None or a == args.algo)
@@ -388,7 +403,7 @@ def main():
         return
 
     # ---- CSV ----
-    csv_path = os.path.join(OUT_DIR, "rigidity_checkpoints_summary.csv")
+    csv_path = os.path.join(OUT_DIR, f"{args.out_prefix}_summary.csv")
     with open(csv_path, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
         w.writeheader()
@@ -419,19 +434,30 @@ def main():
             f"{h.get('critic', float('nan')) * 100:.2f},"
             f"{aw:.1f},{cw:.1f}")
     lines.append("")
-    lines.append("== 読み分け（実行前に固定した目安: 分離 = seed 8 - seed 7 が 3 ポイント以上）==")
+    lines.append("== 読み分け（実行前に固定した目安: 分離 = 崩壊群の平均 - 対照群の平均 が 3 ポイント以上）==")
+    lines.append("群分けは10シード本実験の確定結果（COLLAPSED_SEEDS / CONTROL_SEEDS）。"
+                 "再走ランの成否は再走側 npz で再確認してから読むこと。")
     for net in ("actor", "critic"):
         for sname in sorted({k[3] for k in headline}):
             for steps in sorted({k[2] for k in headline}):
                 vals = {}
                 for a in sorted({k[0] for k in headline}):
-                    v8 = headline.get((a, 8, steps, sname), {}).get(net, float("nan"))
-                    v7 = headline.get((a, 7, steps, sname), {}).get(net, float("nan"))
-                    if np.isfinite(v8) and np.isfinite(v7):
-                        vals[a] = (v8 - v7) * 100
+                    col = [headline[(a, s, steps, sname)][net] * 100
+                           for s in sorted(COLLAPSED_SEEDS.get(a, set()))
+                           if (a, s, steps, sname) in headline
+                           and np.isfinite(headline[(a, s, steps, sname)].get(net, float("nan")))]
+                    ctl = [headline[(a, s, steps, sname)][net] * 100
+                           for s in sorted(CONTROL_SEEDS.get(a, set()))
+                           if (a, s, steps, sname) in headline
+                           and np.isfinite(headline[(a, s, steps, sname)].get(net, float("nan")))]
+                    if col and ctl:
+                        vals[a] = (float(np.mean(col)) - float(np.mean(ctl)),
+                                   len(col), len(ctl))
                 if vals:
-                    desc = ", ".join(f"{a}: {d:+.2f}pt" for a, d in vals.items())
-                    flag = "分離あり" if any(d >= SEPARATION_POINTS for d in vals.values()) else "分離なし"
+                    desc = ", ".join(
+                        f"{a}: {d:+.2f}pt (崩壊n={nc}, 対照n={nt})"
+                        for a, (d, nc, nt) in vals.items())
+                    flag = "分離あり" if any(d >= SEPARATION_POINTS for d, _, _ in vals.values()) else "分離なし"
                     lines.append(f"{net} {sname} {steps // 1000}k: {desc} → {flag}")
     lines.append("")
     lines.append("== 整合性チェック: クリティック dormant_abs（500k 時点）と"
@@ -445,10 +471,12 @@ def main():
         lines.append(f"{a} seed{seed}: 今回 500k 時点 {got} / "
                      f"in-run 区間平均 qf0 {ref0}% / qf1 {ref1}%")
     lines.append("")
-    lines.append("留保: 各セル n=1 のため有意差の主張はできない。50k 時点は"
+    n_seeds = len({k[1] for k in headline})
+    lines.append(f"留保: 今回の測定シード数は {n_seeds}（群ごとの n は読み分け行に記載）。"
+                 "標本が少ないため有意差の主張はできない。50k 時点は"
                  "チェックポイントが存在しないため測れていない。")
     txt = "\n".join(lines) + "\n"
-    txt_path = os.path.join(OUT_DIR, "rigidity_checkpoints_summary.txt")
+    txt_path = os.path.join(OUT_DIR, f"{args.out_prefix}_summary.txt")
     with open(txt_path, "w", encoding="utf-8") as f:
         f.write(txt)
     print(f"saved: {txt_path}")
@@ -458,11 +486,11 @@ def main():
     fig, axes = plt.subplots(2, 2, figsize=(13, 9), sharex=True)
     panels = [("actor", "seed7_states"), ("actor", "seed8_states"),
               ("critic", "seed7_states"), ("critic", "seed8_states")]
-    colors = {("pure_sac", 7): "tab:blue", ("pure_sac", 8): "tab:red",
-              ("fixed_prior", 7): "tab:cyan", ("fixed_prior", 8): "tab:orange"}
+    base_colors = {"pure_sac": "tab:red", "fixed_prior": "tab:blue"}
     markers = {"pure_sac": "o", "fixed_prior": "s"}
+    measured_runs = sorted({(k[0], k[1]) for k in headline})
     for ax, (net, sname) in zip(axes.flat, panels):
-        for (a, seed) in RUNS:
+        for (a, seed) in measured_runs:
             xs, ys = [], []
             for steps in CKPT_STEPS:
                 v = headline.get((a, seed, steps, sname), {}).get(net)
@@ -470,16 +498,19 @@ def main():
                     xs.append(steps / 1000.0)
                     ys.append(v * 100)
             if xs:
-                ax.plot(xs, ys, marker=markers[a], color=colors[(a, seed)],
-                        lw=1.4, label=f"{a} seed{seed}")
+                collapsed = seed in COLLAPSED_SEEDS.get(a, set())
+                ax.plot(xs, ys, marker=markers[a], color=base_colors[a],
+                        lw=1.4, alpha=1.0 if collapsed else 0.45,
+                        linestyle="-" if collapsed else "--",
+                        label=f"{a} seed{seed}" + (" (collapsed)" if collapsed else ""))
         ax.set_title(f"{net} dormant_rel on {sname}")
         ax.set_xlabel("steps (k)")
         ax.set_ylabel("dormant units (%)")
         ax.grid(alpha=0.3)
-        ax.legend(fontsize=8)
+        ax.legend(fontsize=7)
     fig.suptitle("Rigidity offline measurement (existing checkpoints, Sokar dormant fraction)")
     fig.tight_layout(rect=[0, 0, 1, 0.94])
-    png_path = os.path.join(OUT_DIR, "rigidity_checkpoints.png")
+    png_path = os.path.join(OUT_DIR, f"{args.out_prefix}.png")
     fig.savefig(png_path, dpi=110)
     print(f"saved: {png_path}")
 
