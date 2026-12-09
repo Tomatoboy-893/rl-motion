@@ -43,6 +43,7 @@ ADR の事前分布の中身を変えると、崩壊は防げるか。
 ------
   python3 run_donor_prior_halfcheetah.py          # 本番（4ラン）
   python3 run_donor_prior_halfcheetah.py smoke    # seed 8 で 10k steps
+  python3 run_donor_prior_halfcheetah.py seeds=9,7  # 指定シードだけ（再走用）
 事前に build_donor_prior.py を実行し ./donor_prior_seed7.npz を
 作っておくこと。
 保存: ./npz_logs_donor_halfcheetah/
@@ -63,6 +64,9 @@ from sac_adr_main import SACWithFixedPrior
 SMOKE = len(sys.argv) > 1 and sys.argv[1] == "smoke"
 
 SEEDS = [8, 6, 9, 7]  # 先輩版で崩壊した 8・6・9 と、対照の 7
+for _arg in sys.argv[1:]:
+    if _arg.startswith("seeds="):
+        SEEDS = [int(x) for x in _arg[len("seeds="):].split(",") if x]
 TOTAL_STEPS = 10_000 if SMOKE else 1_000_000
 DONOR_PATH = "./donor_prior_seed7.npz"
 SAVE_DIR = "./npz_logs_smoke_donor" if SMOKE else "./npz_logs_donor_halfcheetah"
