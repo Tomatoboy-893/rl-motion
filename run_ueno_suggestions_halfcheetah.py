@@ -49,6 +49,7 @@
   python3 run_ueno_suggestions_halfcheetah.py            # 本番（9ラン）
   python3 run_ueno_suggestions_halfcheetah.py smoke      # 10k steps
   python3 run_ueno_suggestions_halfcheetah.py ls2000     # 任意アーム追加
+  python3 run_ueno_suggestions_halfcheetah.py ls10000    # 1アームだけ（te_m3 / both も可）
 """
 
 import os
@@ -64,6 +65,8 @@ from sac_models import PureSACWithLogging
 
 SMOKE = len(sys.argv) > 1 and sys.argv[1] == "smoke"
 ADD_LS2000 = len(sys.argv) > 1 and sys.argv[1] == "ls2000"
+ONLY_ARM = sys.argv[1] if len(sys.argv) > 1 and sys.argv[1] in (
+    "ls10000", "te_m3", "both") else None
 
 ARMS = {
     "ls10000": dict(learning_starts=10_000, target_entropy="auto"),
@@ -72,6 +75,8 @@ ARMS = {
 }
 if ADD_LS2000:
     ARMS["ls2000"] = dict(learning_starts=2_000, target_entropy="auto")
+if ONLY_ARM:
+    ARMS = {ONLY_ARM: ARMS[ONLY_ARM]}
 
 SEEDS = [8, 2, 7]  # 崩壊した 8・2 と、対照の 7
 TOTAL_STEPS = 10_000 if SMOKE else 1_000_000
