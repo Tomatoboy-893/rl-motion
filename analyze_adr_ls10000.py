@@ -25,10 +25,10 @@ import matplotlib.pyplot as plt
 NEW_DIR = "./npz_logs_adr_ls10000_halfcheetah"
 OUT_DIR = "./plots_adr_ls10000"
 LINE = 4000.0
-SEEDS = [6, 9, 18, 8, 14, 7]
+SEEDS = [6, 9, 18, 8, 14, 5, 7]
 ROLES = {6: "ADR-only collapsed", 9: "ADR-only collapsed",
          18: "ADR-only collapsed", 8: "collapsed under all",
-         14: "collapsed under all", 7: "control"}
+         14: "collapsed under all", 5: "control", 7: "control"}
 
 
 def window_mean(t, r, lo=500_000, hi=1_000_000):
@@ -48,11 +48,13 @@ def main():
     lines = ["ADR + ls10000 summary: window 500k-1M mean, line 4000",
              "baseline: senior ADR (learning_starts=100) collapsed on "
              "seeds 6/9/18 (ADR-only) and 8/14 (both methods), "
-             "succeeded on seed 7 (existing runs)"]
+             "succeeded on seeds 5/7 (existing runs)"]
     results = {}
 
-    fig, axes = plt.subplots(2, 3, figsize=(14, 7), sharex=True, sharey=True)
+    fig, axes = plt.subplots(2, 4, figsize=(16, 7), sharex=True, sharey=True)
     axes = axes.ravel()
+    for ax in axes[len(SEEDS):]:
+        ax.axis("off")
 
     for ax, seed in zip(axes, SEEDS):
         path = f"{NEW_DIR}/fixed_prior_ls10000_halfcheetah_seed{seed}.npz"
@@ -68,7 +70,7 @@ def main():
         ent = series_window_mean(d["pi_entropies"])
         results[seed] = wm
 
-        if seed == 7:
+        if ROLES[seed] == "control":
             verdict = "control kept" if wm >= LINE else "CONTROL BROKEN"
         else:
             verdict = "RESCUED" if wm >= LINE else "still collapsed"
@@ -87,7 +89,8 @@ def main():
     lines.append("")
     adr_only = [s for s in (6, 9, 18) if s in results]
     rescued = sum(1 for s in adr_only if results[s] >= LINE)
-    control_ok = results.get(7, 0.0) >= LINE
+    controls = [s for s in (5, 7) if s in results]
+    control_ok = bool(controls) and all(results[s] >= LINE for s in controls)
     lines.append(f"ADR-only collapsed seeds present: {adr_only}, "
                  f"rescued: {rescued}/{len(adr_only)}, "
                  f"control kept: {control_ok}")
