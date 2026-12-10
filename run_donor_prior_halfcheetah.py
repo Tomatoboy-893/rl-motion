@@ -44,9 +44,14 @@ ADR の事前分布の中身を変えると、崩壊は防げるか。
   python3 run_donor_prior_halfcheetah.py          # 本番（4ラン）
   python3 run_donor_prior_halfcheetah.py smoke    # seed 8 で 10k steps
   python3 run_donor_prior_halfcheetah.py seeds=9,7  # 指定シードだけ（再走用）
-事前に build_donor_prior.py を実行し ./donor_prior_seed7.npz を
+  python3 run_donor_prior_halfcheetah.py donor=8 seeds=7
+      # donor の出所を seed 8（崩壊した方策）に変えた対照実験
+      # （2026-12-10 の yk ミーティングでの先生の提案）。
+      # ./donor_prior_seed8.npz を読み、出力は
+      # ./npz_logs_donor8_halfcheetah/ に分ける（donor=7 の結果と混ぜない）。
+事前に build_donor_prior.py を実行し ./donor_prior_seed{donor}.npz を
 作っておくこと。
-保存: ./npz_logs_donor_halfcheetah/
+保存: ./npz_logs_donor_halfcheetah/（donor=8 のときは npz_logs_donor8_halfcheetah/）
 """
 
 import os
@@ -61,15 +66,24 @@ from stable_baselines3.common.callbacks import EvalCallback
 
 from sac_adr_main import SACWithFixedPrior
 
-SMOKE = len(sys.argv) > 1 and sys.argv[1] == "smoke"
+SMOKE = "smoke" in sys.argv[1:]
 
 SEEDS = [8, 6, 9, 7]  # 先輩版で崩壊した 8・6・9 と、対照の 7
+DONOR_SEED = 7
 for _arg in sys.argv[1:]:
     if _arg.startswith("seeds="):
         SEEDS = [int(x) for x in _arg[len("seeds="):].split(",") if x]
+    if _arg.startswith("donor="):
+        DONOR_SEED = int(_arg[len("donor="):])
 TOTAL_STEPS = 10_000 if SMOKE else 1_000_000
-DONOR_PATH = "./donor_prior_seed7.npz"
-SAVE_DIR = "./npz_logs_smoke_donor" if SMOKE else "./npz_logs_donor_halfcheetah"
+DONOR_PATH = f"./donor_prior_seed{DONOR_SEED}.npz"
+if DONOR_SEED == 7:
+    SAVE_DIR = "./npz_logs_smoke_donor" if SMOKE else "./npz_logs_donor_halfcheetah"
+    FILE_PREFIX = "fixed_prior_donor_halfcheetah"
+else:
+    SAVE_DIR = (f"./npz_logs_smoke_donor{DONOR_SEED}" if SMOKE
+                else f"./npz_logs_donor{DONOR_SEED}_halfcheetah")
+    FILE_PREFIX = f"fixed_prior_donor{DONOR_SEED}_halfcheetah"
 
 
 class SACWithDonorPrior(SACWithFixedPrior):
@@ -143,7 +157,7 @@ def run_experiment(seed, donor_mean, donor_std,
     t = np.array(callback.timesteps)
     r = np.array(callback.episode_returns)
 
-    file_path = f"{SAVE_DIR}/fixed_prior_donor_halfcheetah_seed{seed}.npz"
+    file_path = f"{SAVE_DIR}/{FILE_PREFIX}_seed{seed}.npz"
     np.savez(
         file_path,
         timesteps=t,
@@ -164,7 +178,7 @@ if __name__ == "__main__":
     donor = np.load(DONOR_PATH)
     donor_mean = donor["donor_mean"]
     donor_std = donor["donor_std"]
-    print("Donor prior (from seed 7 policy):")
+    print(f"Donor prior (from seed {DONOR_SEED} policy):")
     for d in range(len(donor_mean)):
         print(f"  dim {d}: mean {donor_mean[d]:+.3f}, std {donor_std[d]:.3f}")
     if donor_std.min() <= 0.05:

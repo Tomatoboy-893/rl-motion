@@ -38,7 +38,9 @@ donor の出所
 ------
   python3 build_donor_prior.py           # 本番（50,000 steps）
   python3 build_donor_prior.py --smoke   # 試し（2,000 steps、保存しない）
-出力: ./donor_prior_seed7.npz（donor_mean, donor_std, メタ情報）
+出力: ./donor_prior_seed{donor_seed}.npz（donor_mean, donor_std, メタ情報）
+  ※ 出力名は donor_seed ごとに分かれる。seed 8 の抽出で seed 7 の
+     donor ファイルを上書きしないための仕様（2026-12-10 修正）。
 """
 
 import argparse
@@ -51,7 +53,6 @@ import torch
 from sac_adr_main import SACWithFixedPrior
 
 CKPT_DIR = "./npz_logs_critic_probe_halfcheetah/checkpoints"
-OUT_PATH = "./donor_prior_seed7.npz"
 
 
 class _LoadableFixedPrior(SACWithFixedPrior):
@@ -132,11 +133,12 @@ def main():
         print("\n=== SMOKE DONE (保存しません) ===")
         return
 
-    np.savez(OUT_PATH, donor_mean=donor_mean, donor_std=donor_std,
+    out_path = f"./donor_prior_seed{args.donor_seed}.npz"
+    np.savez(out_path, donor_mean=donor_mean, donor_std=donor_std,
              n_samples=n_steps, donor_seed=args.donor_seed,
              ckpt_steps=args.ckpt_steps,
              rollout_mean_return=mean_ret)
-    print(f"\nSaved to {OUT_PATH}")
+    print(f"\nSaved to {out_path}")
 
 
 if __name__ == "__main__":
