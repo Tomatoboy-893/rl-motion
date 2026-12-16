@@ -31,7 +31,9 @@ def smooth(y, w=2000):
     if len(y) < w:
         return y
     kernel = np.ones(w) / w
-    return np.convolve(y, kernel, mode="same")
+    pad = w // 2
+    ypad = np.pad(y, pad, mode="edge")
+    return np.convolve(ypad, kernel, mode="valid")[:len(y)]
 
 
 def main():
