@@ -36,6 +36,34 @@ SAVE_DIR = (f"./npz_logs_smoke_{METHOD}_ls{LS}" if SMOKE
             else f"./npz_logs_{METHOD}_ls{LS}_halfcheetah")
 
 
+class WarmupRecorder(gym.Wrapper):
+    """Record the first LS transitions (the actual warmup data)."""
+
+    def __init__(self, env, limit):
+        super().__init__(env)
+        self.limit = limit
+        self.obs_list = []
+        self.act_list = []
+        self.rew_list = []
+        self.next_obs_list = []
+        self._last_obs = None
+
+    def reset(self, **kwargs):
+        obs, info = self.env.reset(**kwargs)
+        self._last_obs = obs
+        return obs, info
+
+    def step(self, action):
+        obs, reward, terminated, truncated, info = self.env.step(action)
+        if len(self.obs_list) < self.limit and self._last_obs is not None:
+            self.obs_list.append(np.asarray(self._last_obs))
+            self.act_list.append(np.asarray(action))
+            self.rew_list.append(reward)
+            self.next_obs_list.append(np.asarray(obs))
+        self._last_obs = obs
+        return obs, reward, terminated, truncated, info
+
+
 class FixedUnifiedReturnCallback(EvalCallback):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -53,7 +81,15 @@ class FixedUnifiedReturnCallback(EvalCallback):
 
 def run_experiment(seed):
     os.makedirs(SAVE_DIR, exist_ok=True)
-    train_env = make_vec_env("HalfCheetah-v5", n_envs=1, seed=seed)
+    recorder_holder = {}
+
+    def _make_env():
+        env = gym.make("HalfCheetah-v5")
+        recorder = WarmupRecorder(env, LS)
+        recorder_holder["recorder"] = recorder
+        return recorder
+
+    train_env = make_vec_env(_make_env, n_envs=1, seed=seed)
     eval_env = gym.make("HalfCheetah-v5")
     eval_env.reset(seed=seed + 1000)
     callback = FixedUnifiedReturnCallback(
@@ -83,6 +119,18 @@ def run_experiment(seed):
     path = f"{SAVE_DIR}/{METHOD}_ls{LS}_halfcheetah_seed{seed}.npz"
     np.savez(path, **data)
     print(f" Saved to {path}")
+    recorder = recorder_holder.get("recorder")
+    if recorder is not None and recorder.obs_list:
+        wpath = f"{SAVE_DIR}/warmup_{METHOD}_ls{LS}_seed{seed}.npz"
+        np.savez(
+            wpath,
+            obs=np.array(recorder.obs_list),
+            actions=np.array(recorder.act_list),
+            rewards=np.array(recorder.rew_list),
+            next_obs=np.array(recorder.next_obs_list),
+        )
+        print(f" Saved warmup ({len(recorder.obs_list)} transitions) "
+              f"to {wpath}")
 
 
 if __name__ == "__main__":
