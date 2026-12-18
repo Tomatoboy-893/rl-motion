@@ -63,6 +63,7 @@ class FixedUnifiedReturnCallback(EvalCallback):
 
 def collect_warmup(seed):
     env = gym.make("HalfCheetah-v5")
+    env.action_space.seed(seed)
     obs, _ = env.reset(seed=seed)
     rng = np.random.default_rng(seed)
     transitions = []
