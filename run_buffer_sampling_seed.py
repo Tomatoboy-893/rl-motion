@@ -1,17 +1,24 @@
-"""Vary only replay-buffer sampling RNG on the collapsing cell.
+"""Vary only replay-buffer sampling RNG, holding everything else fixed.
 
-Fixed: HalfCheetah-v5, weights seed 8, learning/action RNG seed 8,
-environment seed 8, pool seed 8, warmup 2000, forward transitions
-(next vx > 1) removed/replaced with draw=0.
-Known cell with ordinary sampling: 1,931 collapsed.
+Fixed: HalfCheetah-v5, Pure SAC, weights seed 8, learning/action RNG
+seed 8, environment seed 8, pool seed 8.
+Modes:
+  mode=intact  warmup=100   natural warmup pool, unmodified
+  mode=forward warmup=2000  forward transitions (next vx > 1)
+                            removed/replaced with draw=0
 Judgment: 500k-1M mean, collapse line 4000.
 
-SB3 ReplayBuffer.sample uses global np.random.randint, so this script
-uses a subclass with its own Generator. Only minibatch index selection
-changes between runs.
+SB3 ReplayBuffer.sample uses global np.random.randint, so seeded arms
+use a subclass with its own Generator. Compare seeded arms with each
+other (e.g. sample=100 vs sample=101): both leave the global NumPy RNG
+untouched by sampling, so only minibatch index selection differs.
+sample=standard keeps the SB3 global-RNG path and is NOT a clean
+control for a seeded arm, because the two arms then also differ in
+global-RNG consumption.
 
 Usage:
-  python3 run_buffer_sampling_seed.py sample=101 [smoke]
+  python3 run_buffer_sampling_seed.py warmup=100 mode=intact sample=100 [smoke]
+  python3 run_buffer_sampling_seed.py warmup=100 mode=intact sample=101 [smoke]
 """
 import copy
 import os
@@ -175,7 +182,13 @@ def build_model(train_env):
     print(f"parameter checksum base={base_checksum:.6f} "
           f"donor={donor_checksum:.6f} copied={copied_checksum:.6f}")
     assert abs(copied_checksum - donor_checksum) < 1e-3
-    assert abs(copied_checksum - base_checksum) > 1e-3
+    # Here weights seed == learn seed (both 8), so base and donor start
+    # from identical weights and their checksums must agree; requiring
+    # them to differ (as in the weights!=learn component separation)
+    # would crash every run. Only require a difference when the seeds
+    # actually differ.
+    if WEIGHTS_SEED != LEARN_SEED:
+        assert abs(copied_checksum - base_checksum) > 1e-3
     return model
 
 
@@ -186,6 +199,16 @@ def run_experiment():
         transitions = remove_forward(transitions, POOL_SEED)
     else:
         print(f"pool={POOL_SEED} intact warmup={WARMUP}")
+    # Pool fingerprint: identical across arms iff the initial pool is
+    # truly the same. Compare this line between runs before reading
+    # any outcome difference as a sampling effect.
+    obs_sum = float(sum(float(np.sum(t[0])) for t in transitions))
+    act_sum = float(sum(float(np.sum(t[1])) for t in transitions))
+    rew_sum = float(sum(float(t[2]) for t in transitions))
+    next_vx = np.array([t[3][VX_IDX] for t in transitions])
+    print(f"pool fingerprint n={len(transitions)} obs_sum={obs_sum:.6f} "
+          f"act_sum={act_sum:.6f} rew_sum={rew_sum:.6f} "
+          f"next_vx>1 count={int((next_vx > VX_THRESH).sum())}")
     train_env = make_vec_env("HalfCheetah-v5", n_envs=1, seed=ENV_SEED)
     eval_env = gym.make("HalfCheetah-v5")
     eval_env.reset(seed=ENV_SEED + 1000)
@@ -198,6 +221,7 @@ def run_experiment():
             np.array([obs]), np.array([next_obs]), np.array([action]),
             np.array([reward]), np.array([done]), [{}])
     print(f"prefilled buffer size={model.replay_buffer.size()}")
+    assert model.replay_buffer.size() == WARMUP
     model.learn(total_timesteps=TOTAL_STEPS - WARMUP, callback=callback,
                 progress_bar=True)
     train_env.close()
