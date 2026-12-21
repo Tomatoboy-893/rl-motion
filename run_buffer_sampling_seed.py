@@ -46,16 +46,26 @@ SMOKE = "smoke" in ARGS
 WEIGHTS_SEED = 8
 LEARN_SEED = 8
 SAMPLE_SEED = None
+WARMUP_ARG = 2000
+MODE = "forward"
 for arg in ARGS:
     if arg.startswith("sample="):
-        SAMPLE_SEED = int(arg.split("=", 1)[1])
-assert SAMPLE_SEED is not None, "sample=<int> is required"
+        value = arg.split("=", 1)[1]
+        SAMPLE_SEED = None if value == "standard" else int(value)
+    elif arg.startswith("warmup="):
+        WARMUP_ARG = int(arg.split("=", 1)[1])
+    elif arg.startswith("mode="):
+        MODE = arg.split("=", 1)[1]
+assert MODE in ("forward", "intact"), "mode must be forward or intact"
+assert WARMUP_ARG in (100, 2000), "warmup must be 100 or 2000"
 
 POOL_SEED = 8
 ENV_SEED = 8
-WARMUP = 2000
+WARMUP = WARMUP_ARG
 TOTAL_STEPS = 10_000 if SMOKE else 1_000_000
-TAG = f"sampling_weights8_learn8_pool8_f000_sample{SAMPLE_SEED}"
+SAMPLE_TAG = "standard" if SAMPLE_SEED is None else str(SAMPLE_SEED)
+TAG = (f"sampling_weights8_learn8_pool8_{MODE}_warmup{WARMUP}_"
+       f"sample{SAMPLE_TAG}")
 SAVE_DIR = (f"./npz_logs_smoke_{TAG}" if SMOKE
             else f"./npz_logs_{TAG}_halfcheetah")
 VX_IDX = 8
@@ -139,8 +149,10 @@ def build_model(train_env):
     # Base construction fixes the learning-side random state.
     model = SAC("MlpPolicy", train_env, batch_size=256,
                 learning_starts=0, seed=LEARN_SEED, verbose=0,
-                replay_buffer_class=SeededReplayBuffer,
-                replay_buffer_kwargs={"sample_seed": SAMPLE_SEED})
+                **({} if SAMPLE_SEED is None else {
+                    "replay_buffer_class": SeededReplayBuffer,
+                    "replay_buffer_kwargs": {"sample_seed": SAMPLE_SEED},
+                }))
     base_checksum = parameter_checksum(model)
     rng_state = snapshot_rng()
 
@@ -159,7 +171,7 @@ def build_model(train_env):
     # Donor construction must not disturb the learning-side random sequence.
     restore_rng(rng_state)
     print(f"weights seed={WEIGHTS_SEED}, learning RNG seed={LEARN_SEED}, "
-          f"buffer sampling seed={SAMPLE_SEED}")
+          f"buffer sampling seed={SAMPLE_TAG}, mode={MODE}, warmup={WARMUP}")
     print(f"parameter checksum base={base_checksum:.6f} "
           f"donor={donor_checksum:.6f} copied={copied_checksum:.6f}")
     assert abs(copied_checksum - donor_checksum) < 1e-3
@@ -169,7 +181,11 @@ def build_model(train_env):
 
 def run_experiment():
     os.makedirs(SAVE_DIR, exist_ok=True)
-    transitions = remove_forward(collect_warmup(POOL_SEED), POOL_SEED)
+    transitions = collect_warmup(POOL_SEED)
+    if MODE == "forward":
+        transitions = remove_forward(transitions, POOL_SEED)
+    else:
+        print(f"pool={POOL_SEED} intact warmup={WARMUP}")
     train_env = make_vec_env("HalfCheetah-v5", n_envs=1, seed=ENV_SEED)
     eval_env = gym.make("HalfCheetah-v5")
     eval_env.reset(seed=ENV_SEED + 1000)
@@ -193,7 +209,7 @@ def run_experiment():
 
 
 if __name__ == "__main__":
-    print(f"\n=== buffer sampling seed={SAMPLE_SEED} weights=8 "
-          f"learn=8 pool=8 forward-removed ===")
+    print(f"\n=== buffer sampling seed={SAMPLE_TAG} weights=8 "
+          f"learn=8 pool=8 mode={MODE} warmup={WARMUP} ===")
     run_experiment()
     print("=== BUFFER SAMPLING DONE ===")
