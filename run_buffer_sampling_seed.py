@@ -76,9 +76,12 @@ POOL_SEED = BASE_SEED
 ENV_SEED = BASE_SEED
 WARMUP = WARMUP_ARG
 TOTAL_STEPS = 10_000 if SMOKE else 1_000_000
+for arg in ARGS:
+    if arg.startswith("steps="):
+        TOTAL_STEPS = int(arg.split("=", 1)[1])
 SAMPLE_TAG = "standard" if SAMPLE_SEED is None else str(SAMPLE_SEED)
 TAG = (f"sampling_weights{WEIGHTS_SEED}_learn{LEARN_SEED}_pool{POOL_SEED}_{MODE}_warmup{WARMUP}_"
-       f"sample{SAMPLE_TAG}")
+       f"sample{SAMPLE_TAG}_steps{TOTAL_STEPS}")
 SAVE_DIR = (f"./npz_logs_smoke_{TAG}" if SMOKE
             else f"./npz_logs_{TAG}_halfcheetah")
 VX_IDX = 8
