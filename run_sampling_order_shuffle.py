@@ -38,7 +38,7 @@ class SeededReplayBuffer(ReplayBuffer):
     """ReplayBuffer whose minibatch indices use a dedicated RNG."""
 
     def __init__(self, *args, sample_seed=0, donor_seed=None,
-                 switch_update=0, shuffle_seed=None, **kwargs):
+                 switch_update=0, shuffle_seed=None, initial_size=2000, **kwargs):
         super().__init__(*args, **kwargs)
         self.sample_rng = np.random.default_rng(sample_seed)
         self.donor_rng = (None if donor_seed is None
@@ -51,10 +51,10 @@ class SeededReplayBuffer(ReplayBuffer):
         self.shuffled_batches = None
         if shuffle_seed is not None and switch_update > 0:
             rng = np.random.default_rng(sample_seed)
-            batches = [rng.integers(0, 2000 + u, size=256)
+            batches = [rng.integers(0, initial_size + u, size=256)
                        for u in range(1, switch_update + 1)]
             slots = [(i, j) for i, b in enumerate(batches)
-                     for j, idx in enumerate(b) if idx < 2000]
+                     for j, idx in enumerate(b) if idx < initial_size]
             values = np.array([batches[i][j] for i, j in slots])
             np.random.default_rng(shuffle_seed).shuffle(values)
             for (i, j), value in zip(slots, values):
@@ -117,9 +117,12 @@ POOL_SEED = BASE_SEED
 ENV_SEED = BASE_SEED
 WARMUP = WARMUP_ARG
 TOTAL_STEPS = 10_000 if SMOKE else 1_000_000
+for arg in ARGS:
+    if arg.startswith("steps="):
+        TOTAL_STEPS = int(arg.split("=", 1)[1])
 SAMPLE_TAG = "standard" if SAMPLE_SEED is None else str(SAMPLE_SEED)
 TAG = (f"transplant_weights{WEIGHTS_SEED}_learn{LEARN_SEED}_pool{POOL_SEED}_{MODE}_warmup{WARMUP}_"
-       f"base{SAMPLE_TAG}_shuffle{SHUFFLE_SEED}_switch{SWITCH_UPDATE}")
+       f"base{SAMPLE_TAG}_shuffle{SHUFFLE_SEED}_switch{SWITCH_UPDATE}_steps{TOTAL_STEPS}")
 SAVE_DIR = (f"./npz_logs_smoke_{TAG}" if SMOKE
             else f"./npz_logs_{TAG}_halfcheetah")
 VX_IDX = 8
@@ -205,7 +208,7 @@ def build_model(train_env):
                 learning_starts=0, seed=LEARN_SEED, verbose=0,
                 **({} if SAMPLE_SEED is None else {
                     "replay_buffer_class": SeededReplayBuffer,
-                    "replay_buffer_kwargs": {"sample_seed": SAMPLE_SEED, "donor_seed": DONOR_SEED, "switch_update": SWITCH_UPDATE, "shuffle_seed": SHUFFLE_SEED},
+                    "replay_buffer_kwargs": {"sample_seed": SAMPLE_SEED, "donor_seed": DONOR_SEED, "switch_update": SWITCH_UPDATE, "shuffle_seed": SHUFFLE_SEED, "initial_size": WARMUP},
                 }))
     base_checksum = parameter_checksum(model)
     rng_state = snapshot_rng()
