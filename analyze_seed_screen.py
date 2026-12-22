@@ -5,7 +5,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 os.makedirs("plots_seed_screen", exist_ok=True)
 fig, ax = plt.subplots(figsize=(10,6)); lines=[]
-for seed in range(20,25):
+for seed in range(20,27):
     pat=f"npz_logs_sampling_weights{seed}_learn{seed}_pool{seed}_forward_warmup2000_sample104_steps500000_halfcheetah/*.npz"
     files=glob.glob(pat)
     if not files:
