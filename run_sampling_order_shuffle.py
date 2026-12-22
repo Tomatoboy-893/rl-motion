@@ -119,7 +119,7 @@ WARMUP = WARMUP_ARG
 TOTAL_STEPS = 10_000 if SMOKE else 1_000_000
 for arg in ARGS:
     if arg.startswith("steps="):
-        TOTAL_STEPS = int(arg.split("=", 1)[1])
+        TOTAL_STEPS = 10_000 if SMOKE else int(arg.split("=", 1)[1])
 SAMPLE_TAG = "standard" if SAMPLE_SEED is None else str(SAMPLE_SEED)
 TAG = (f"transplant_weights{WEIGHTS_SEED}_learn{LEARN_SEED}_pool{POOL_SEED}_{MODE}_warmup{WARMUP}_"
        f"base{SAMPLE_TAG}_shuffle{SHUFFLE_SEED}_switch{SWITCH_UPDATE}_steps{TOTAL_STEPS}")
