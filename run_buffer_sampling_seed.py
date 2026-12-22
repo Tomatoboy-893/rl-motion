@@ -50,6 +50,7 @@ class SeededReplayBuffer(ReplayBuffer):
 
 ARGS = sys.argv[1:]
 SMOKE = "smoke" in ARGS
+BASE_SEED = 8
 WEIGHTS_SEED = 8
 LEARN_SEED = 8
 SAMPLE_SEED = None
@@ -63,15 +64,20 @@ for arg in ARGS:
         WARMUP_ARG = int(arg.split("=", 1)[1])
     elif arg.startswith("mode="):
         MODE = arg.split("=", 1)[1]
+for arg in ARGS:
+    if arg.startswith("seed="):
+        BASE_SEED = int(arg.split("=", 1)[1])
+WEIGHTS_SEED = BASE_SEED
+LEARN_SEED = BASE_SEED
 assert MODE in ("forward", "intact"), "mode must be forward or intact"
 assert WARMUP_ARG in (100, 2000), "warmup must be 100 or 2000"
 
-POOL_SEED = 8
-ENV_SEED = 8
+POOL_SEED = BASE_SEED
+ENV_SEED = BASE_SEED
 WARMUP = WARMUP_ARG
 TOTAL_STEPS = 10_000 if SMOKE else 1_000_000
 SAMPLE_TAG = "standard" if SAMPLE_SEED is None else str(SAMPLE_SEED)
-TAG = (f"sampling_weights8_learn8_pool8_{MODE}_warmup{WARMUP}_"
+TAG = (f"sampling_weights{WEIGHTS_SEED}_learn{LEARN_SEED}_pool{POOL_SEED}_{MODE}_warmup{WARMUP}_"
        f"sample{SAMPLE_TAG}")
 SAVE_DIR = (f"./npz_logs_smoke_{TAG}" if SMOKE
             else f"./npz_logs_{TAG}_halfcheetah")
