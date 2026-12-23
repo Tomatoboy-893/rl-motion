@@ -69,6 +69,12 @@ for arg in ARGS:
         BASE_SEED = int(arg.split("=", 1)[1])
 WEIGHTS_SEED = BASE_SEED
 LEARN_SEED = BASE_SEED
+# Optional weights= override: change ONLY the initial weights (1),
+# holding learn / pool / env / sample at the base seed's values.
+# Parsed after seed= so argument order does not matter.
+for arg in ARGS:
+    if arg.startswith("weights="):
+        WEIGHTS_SEED = int(arg.split("=", 1)[1])
 assert MODE in ("forward", "intact"), "mode must be forward or intact"
 assert WARMUP_ARG in (100, 2000), "warmup must be 100 or 2000"
 
@@ -242,7 +248,8 @@ def run_experiment():
 
 
 if __name__ == "__main__":
-    print(f"\n=== buffer sampling seed={SAMPLE_TAG} weights=8 "
-          f"learn=8 pool=8 mode={MODE} warmup={WARMUP} ===")
+    print(f"\n=== buffer sampling seed={SAMPLE_TAG} "
+          f"weights={WEIGHTS_SEED} learn={LEARN_SEED} pool={POOL_SEED} "
+          f"mode={MODE} warmup={WARMUP} steps={TOTAL_STEPS} ===")
     run_experiment()
     print("=== BUFFER SAMPLING DONE ===")
