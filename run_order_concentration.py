@@ -91,50 +91,41 @@ def manipulated_batches(order, variant, rewards):
              for j, idx in enumerate(b) if idx < WARMUP]
     values = np.array([batches[i][j] for i, j in slots])
     rng = np.random.default_rng(variant)
-    decile = np.minimum((np.argsort(np.argsort(rewards)) * 10) // WARMUP, 9)
+    rng.shuffle(values)
+    top = rewards >= np.quantile(rewards, 0.9)
+    is_top = top[values]
+    early = np.array([i < 10 for i, _ in slots])
     if order == "concentrated":
-        # Shuffle within each reward decile, then place deciles from
-        # highest reward into the earliest slots.
-        ordered = []
-        for d in range(9, -1, -1):
-            group = values[decile[values] == d].copy()
-            rng.shuffle(group)
-            ordered.append(group)
-        new_values = np.concatenate(ordered)
-        for (i, j), value in zip(slots, new_values):
-            batches[i][j] = value
+        # Moderate dose: raise first-10 top-decile share to 30%
+        # (normal order is about 10%), by swapping top selections
+        # from updates 11-100 with non-top selections in updates 1-10.
+        target = int(0.30 * early.sum())
+        while is_top[early].sum() < target:
+            a = np.where(early & ~is_top)[0]
+            b = np.where(~early & is_top)[0]
+            ia, ib = rng.choice(a), rng.choice(b)
+            values[ia], values[ib] = values[ib], values[ia]
+            is_top = top[values]
     elif order == "dispersed":
-        # Sort selections by reward, deal round-robin across the 100
-        # updates so each update receives a similar reward mix, then
-        # shuffle within each update.
-        order_idx = np.argsort(rewards[values])
-        sorted_values = values[order_idx]
-        per_update = [[] for _ in range(100)]
-        # Slots per update vary slightly (non-initial slots excluded);
-        # deal in slot order grouped by update round-robin.
-        slot_updates = [i for i, _ in slots]
-        counts = [slot_updates.count(u) for u in range(100)]
-        # Greedy balanced assignment: repeatedly give the next highest
-        # remaining selection to the update with fewest top selections
-        # is complex; round-robin over updates with remaining capacity
-        # achieves near-equal reward mix.
-        remaining = counts.copy()
-        assignment = [[] for _ in range(100)]
-        u = 0
-        for value in sorted_values[::-1]:
-            while remaining[u] == 0:
-                u = (u + 1) % 100
-            assignment[u].append(value)
-            remaining[u] -= 1
-            u = (u + 1) % 100
-        for update in range(100):
-            vals = np.array(assignment[update])
-            rng.shuffle(vals)
-            positions = [j for i, j in slots if i == update]
-            for j, value in zip(positions, vals):
-                batches[update][j] = value
+        # Balance top-decile share across all 100 updates.
+        slot_update = np.array([i for i, _ in slots])
+        for _ in range(10000):
+            shares = np.array([
+                is_top[slot_update == u].mean() for u in range(100)])
+            if shares.max() <= 0.13 and shares.min() >= 0.07:
+                break
+            hi, lo = int(np.argmax(shares)), int(np.argmin(shares))
+            a = np.where((slot_update == hi) & is_top)[0]
+            b = np.where((slot_update == lo) & ~is_top)[0]
+            if len(a) == 0 or len(b) == 0:
+                break
+            ia, ib = rng.choice(a), rng.choice(b)
+            values[ia], values[ib] = values[ib], values[ia]
+            is_top = top[values]
     else:
         raise ValueError(order)
+    for (i, j), value in zip(slots, values):
+        batches[i][j] = value
     return batches
 
 
